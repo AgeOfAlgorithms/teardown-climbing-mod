@@ -298,6 +298,13 @@ function clProneClientTick(dt)
 			local hit, d = QueryRaycast(pivot, back, PRONE_CAM3_DIST + 0.2, 0.15)
 			want = VecAdd(pivot, VecScale(back, hit and math.max(0.1, d - 0.2) or PRONE_CAM3_DIST))
 		end
+		if not third then
+			-- (first person: your own body not drawn - with the camera set the game went on drawing it, 297 of 297
+			-- frames in the TEST; the user, 2026-12-01: "my face is in the way ... something flickers into view")
+			RequestFirstPerson(true)
+			SetBool("game.thirdperson", false)
+		end
+		CP.third = third
 		-- (the player moves in physics steps, the screen is drawn more often: eased, or the view judders)
 		local c = CP.cam
 		if not c or VecLength(VecSub(want, c)) > 1.0 then c = want
@@ -315,6 +322,7 @@ local function smooth(x) return x * x * (3 - 2 * x) end
 function clProneClientPostUpdate(dt)
 	local me = GetLocalPlayer()
 	local fp = not GetBool("game.thirdperson")
+	if CP.cam then fp = not CP.third end                           -- (prone yourself: as the camera above decided)
 	for p, a in pairs(CP.A) do
 		local anim = IsPlayerValid(p) and GetPlayerAnimator(p) or 0
 		if anim ~= 0 and not GetBool("climbing.noanim." .. p) and not (p == me and fp) then
