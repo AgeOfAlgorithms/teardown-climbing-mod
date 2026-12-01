@@ -89,6 +89,17 @@ tagged. Such a wall is grabbed only in the air (a jump, a fall, swimming) or wit
 the hands (lower ones are mantled). Dynamic bodies (loose objects, vehicles, doors) are never climbed. A game mode or
 map whose routes must not be bypassed sets `climbing.noanywall`.
 
+## Prone
+
+Double-tap crouch to lie down on your belly and crawl (forward, back, sideways). You fit under anything half a metre
+high. Crouch once to get up into a crouch, twice to stand up; under something too low to get up, you stay down. Floors
+up to 30 degrees are crawled on (the body lies along them); a steeper one gets you up. Your own view is first person,
+low. The host can switch prone off in the mod's options.
+
+While prone the player's capsule collides only with collision layer **8** (an invisible plate under them that Climbing
+moves): Climbing moves them itself and keeps the prone body out of walls and low gaps. A mod that sets players'
+`CollisionMask` should leave a prone player's alone (`climbing.prone.<player>`).
+
 ## Settings for other mods (registry, host)
 
 Set these from a **server** script. Keys the clients read must be set with `sync = true` (the third argument of
@@ -99,6 +110,7 @@ Set these from a **server** script. Keys the clients read must be set with `sync
 | `climbing.off` | bool | the whole mod stands down; climbers let go. For a game mode with its own movement. |
 | `climbing.nomantle` | bool | no free mantling; ladders and surfaces still pull players over their tops. |
 | `climbing.noanywall` | bool | Spiderman mode off whatever the host's option says (only tagged surfaces climbed). |
+| `climbing.noprone` | bool | no prone (double-tap crouch); prone players get up. `climbing.block.<player>` ends it for one player. |
 | `climbing.block.<player>` | bool | that player can't climb or mantle now (knocked down, carried, trapped...). |
 | `climbing.reach.<player>` | float, m | that player's mantle reach in place of 1.4 m, without the 1.95 m cap. For a taller player-controlled body with a human collision capsule. Unset or 0: the default. |
 | `climbing.raymask` | int | collision layers all of Climbing's rays skip, on top of layer 4 (e.g. 160 = layers 128 + 32: a mod's own hit boxes and model parts). Read on every machine: set it with sync. |
@@ -111,6 +123,7 @@ Published by Climbing:
 |---|---|---|
 | `climbing.on.<player>` | bool, synced | true while that player is on a ladder or surface, or mantling |
 | `climbing.present` | bool, synced | true while Climbing runs (re-set every second, also while `climbing.off` is set): a mode with its own mantle can stand down while it is there |
+| `climbing.prone.<player>` | bool, synced | true while that player is prone |
 | `climbing.mantleheight` | float, synced | the host's Mantle height option in metres: 0.6 to 1.8, 1.4 when not set. Written when it changes and again every second (with `climbing.present`). A mod with a taller player can scale its `climbing.reach.<player>` with it. Missing: an older Climbing (take 1.4). |
 | `climbing.kind.<player>` | string, synced | what the player is doing: `"ladder"`, `"surface"`, `"mantle"` (pulling up onto a ledge), `"top"` (going over the top of a ladder or surface) or `""` (not climbing). Written for every player, so a missing key means an older Climbing without these keys. |
 | `climbing.dirx.<player>`, `.diry.`, `.dirz.` | floats, synced | the way the climber faces, a unit vector. Ladder: into the rungs, tilted with the ladder's lean. Surface: into the surface (its normal reversed; it follows the surface as the climber moves). Mantle and top: over the edge (level). Kept when the player lets go. |

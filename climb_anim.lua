@@ -157,6 +157,7 @@ function climbClientTick(dt)
 			if a.k == "mantle" or a.k == "top" then psnd(p, CA.snd.land, feetOf(p), LAND_VOL) end
 		end
 	end
+	clProneClientTick(dt)
 	-- first person: your own camera
 	local me = GetLocalPlayer()
 	CA.me = me
@@ -360,6 +361,7 @@ function climbClientPostUpdate(dt)
 		end
 		if not P[p] and not a.live then CA.A[p] = nil end
 	end
+	clProneClientPostUpdate(dt)
 end
 
 -- a spawn-menu ladder was taken away (the host's option "Ladders in the spawn menu: Off", climb_world.lua refused)
@@ -409,6 +411,10 @@ end
 -- the hint for player `me`: a list of {keys = {actions}, txt = text}, or nil
 function climbHint(me)
 	if shared.climbOff or GetPlayerHealth(me) <= 0 or GetBool("proxchat.typing." .. me) then return nil end
+	if GetBool("climbing.prone." .. me) then
+		return {{keys = {"up", "left", "down", "right"}, txt = "Crawl"}, {keys = {"crouch"}, txt = "Crouch"},
+			{keys = {"crouch", "crouch"}, txt = "Stand up"}}
+	end
 	local d = ((shared.climb or {}).p or {})[me]
 	if d then
 		if d.k == "ladder" then

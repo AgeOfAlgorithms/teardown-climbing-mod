@@ -294,6 +294,9 @@ function clBodyBlocked(p, from, to)
 	return false
 end
 
+-- (the drive for climb_prone.lua's crawl)
+function clDrive(p, m, pos, dt, feet, noGroundSnap) return drive(p, m, pos, dt, feet, noGroundSnap) end
+
 local function release(p, m, cool, vel)
 	setStep(p, m, nil)
 	m.mode, m.L, m.l, m.pos, m.dr = nil, nil, nil, nil, nil
@@ -643,6 +646,24 @@ local function driveSurface(p, m, k, feet, dt)
 end
 
 -- ------------------------------------------------------------------ mantle (Warehouse Ring's mantle.lua)
+-- the floor from the feet to dist along dir climbs to top in steps of at most STAIR_STEP (stairs, a ramp: the player walks
+-- up it - the user, 2026-12-01: "when I try to climb some stairs, the character tries to mantle on every step")
+STAIR_STEP, STAIR_SAMPLE = 0.4, 0.1
+function clWalkable(p, feet, dir, dist, top)
+	local y, from = feet[2], top + 0.3
+	local s = STAIR_SAMPLE
+	while s <= dist + 0.001 do
+		local q = VecAdd(Vec(feet[1], from, feet[3]), VecScale(dir, s))
+		local hit, d = clRay(p, q, Vec(0, -1, 0), from - feet[2] + 1.0, 0)
+		if not hit then return false end
+		local fy = from - d
+		if fy - y > STAIR_STEP then return false end
+		y = fy
+		s = s + STAIR_SAMPLE
+	end
+	return top - y <= STAIR_STEP
+end
+
 -- a grab-able ledge in direction dir within reach? {top, dist, thin, vault, rise, over, spot, edge} or nil
 function clFindLedge(p, feet, dir, grounded, reach)
 	local best = nil
@@ -667,6 +688,7 @@ function clFindLedge(p, feet, dir, grounded, reach)
 	if not top then return nil end
 	local rise = top - feet[2]
 	if rise < (grounded and MANTLE_MIN_RISE_GROUND or MANTLE_MIN_RISE) then return nil end
+	if clWalkable(p, feet, dir, VecDot(VecSub(tp, feet), dir), top) then return nil end   -- (stairs, a ramp: walk it)
 	local tp2 = VecAdd(tp, VecScale(dir, 0.45))
 	local hit2, d2 = clRay(p, tp2, Vec(0, -1, 0), above + 0.3, 0)
 	local thin = not (hit2 and math.abs((tp2[2] - d2) - top) < 0.2)
@@ -792,8 +814,13 @@ function climbServerUpdate(dt)
 	CL_RAYMASK = clRayMask(GetInt("climbing.raymask"))
 	CL_STEPS = FindBodies("climbstep", true) or {}
 	for _, p in ipairs(GetRemovedPlayers() or {}) do
-		if CM.st[p] then CM.st[p] = nil; CM.dirty = true end
+		if CM.st[p] then
+			local pr = CM.st[p].prone
+			if pr and pr.plate and IsHandleValid(pr.plate) then Delete(pr.plate) end
+			CM.st[p] = nil; CM.dirty = true
+		end
 		SetBool("climbing.on." .. p, false, true)
+		SetBool("climbing.prone." .. p, false, true)
 		SetString("climbing.kind." .. p, "", true)
 	end
 	if GetBool("climbing.off") then
@@ -801,6 +828,7 @@ function climbServerUpdate(dt)
 			CM.wasOff = true
 			for p, m in pairs(CM.st) do
 				if m.mode then release(p, m, REGRAB, nil) end
+				clProneEnd(p, m)
 				setOn(p, m, false)
 				clRegPub(p, m)
 			end
@@ -825,14 +853,16 @@ function climbServerUpdate(dt)
 		if doMask then passMask(p) end
 		if GetPlayerHealth(p) <= 0 or GetPlayerVehicle(p) ~= 0 or (flying(p) and not m.fly) or GetBool("climbing.block." .. p) then
 			if m.mode then release(p, m, REGRAB, nil) end
-			m.jumpWas, m.useWas = false, false
+			clProneEnd(p, m)
+			m.jumpWas, m.useWas, m.crouchWas = false, false, false
 		else
 			local typing = GetBool("proxchat.typing." .. p)
 			local k = readKeys(p, m, typing)
 			local feet = GetPlayerTransform(p).pos
 			local grounded = IsPlayerGrounded(p)
 			if grounded then m.groundY, m.groundT = feet[2], m.t end
-			if m.mode == "ladder" then driveLadder(p, m, k, feet, dt)
+			if clProneUpdate(p, m, k, feet, grounded, dt) then                -- (prone: climb_prone.lua moves them)
+			elseif m.mode == "ladder" then driveLadder(p, m, k, feet, dt)
 			elseif m.mode == "top" then driveTop(p, m, feet, dt)
 			elseif m.mode == "surface" then driveSurface(p, m, k, feet, dt)
 			elseif m.mode == "mantle" then driveMantle(p, m, k, feet, dt)
@@ -858,6 +888,7 @@ end
 function climbHoldStill()
 	for p, m in pairs(CM.st) do
 		if m.mode == "ladder" or m.mode == "surface" or m.mode == "top" then SetPlayerParam("walkingSpeed", 0, p) end
+		clProneHold(p, m)
 	end
 end
 

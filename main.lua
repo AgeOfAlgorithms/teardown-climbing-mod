@@ -6,10 +6,12 @@
 --   <location tags="climbable=<w>,<h>"/>. Registry (host): climbing.off, climbing.nomantle, climbing.block.<p>,
 --   climbing.reach.<p>, climbing.raymask, climbing.noanim.<p>, climbing.nosound.<p>; published: climbing.on.<p>,
 --   climbing.present, climbing.mantleheight, climbing.kind / dirx / diry / dirz / edge / dur.<p> (the climb state, API.md).
+--   Prone (climb_prone.lua): double-tap crouch; climbing.prone.<p> published, climbing.noprone (registry) switches it off.
 
 #include "climb_world.lua"
 #include "climb_move.lua"
 #include "climb_anim.lua"
+#include "climb_prone.lua"
 
 -- (test builds add their modules here)
 
