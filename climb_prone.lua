@@ -24,6 +24,8 @@ PRONE_MAX_SLOPE = 30                -- deg
 PRONE_STAND_H, PRONE_CROUCH_H = 1.85, 1.25               -- m: room to stand / crouch when getting up
 PRONE_DROP, PRONE_RISE = 0.45, 0.25 -- m: a lower floor than this ahead is an edge, a higher one a step (not crawled)
 PRONE_EYE = 0.3                     -- m: the eye over the floor
+PRONE_CAM3_UP, PRONE_CAM3_DIST = 0.45, 2.6   -- m: the third-person camera looks at this far over the feet, from this far back
+PRONE_CAM_EASE = 30                 -- 1/s: the camera eased onto the player (physics steps under a faster screen)
 PRONE_CYCLE = 1.0                   -- m crawled per full arm cycle (right + left)
 PRONE_HEAD_LIFT = {{"neck", 40}, {"head", 35}}            -- deg each tips back: the face looks ahead, not at the floor
 PRONE_PROBE = 0.3                  -- m over the feet the floor is looked for from (under a slab just over PRONE_H too)
@@ -272,13 +274,38 @@ function clProneClientTick(dt)
 			end
 		end
 	end
+	-- your own camera while prone: set outright every frame (SetCameraTransform), looking where you look.
+	-- First person: at the lying body's head. Third person (the player's own setting, options.game.thirdperson): behind
+	-- and over the body, pulled in before anything in the way, your body drawn (the user, 2026-12-01: "I just want to
+	-- see what I look like when proning"). A camera OFFSET did not hold: the eye the game reports carries the offset or
+	-- not (client.tick runs twice per eye update), it is applied in a frame that turns with the view, and the game's
+	-- third-person camera took it too - the user: shaking, through the floor, beside the body, in and out of the walls
 	if GetBool("climbing.prone." .. me) then
-		if not (CLIMB_TEST and CLIMB_TEST.showBody) then RequestFirstPerson(true) end   -- (a TEST copy films the body)
 		local feet = GetPlayerTransform(me).pos
 		local h, n = proneFrame(me, feet)
-		local want = VecAdd(VecAdd(feet, VecScale(h, PRONE_FRONT - 0.15)), VecScale(n, PRONE_EYE))
-		local eye = GetPlayerEyeTransform(me)
-		SetPlayerCameraOffsetTransform(Transform(TransformToLocalVec(eye, VecSub(want, eye.pos))))
+		local rot = GetPlayerEyeTransform(me).rot
+		local look = TransformToParentVec(Transform(Vec(0, 0, 0), rot), Vec(0, 0, -1))
+		local head = VecAdd(VecAdd(feet, VecScale(h, PRONE_FRONT - 0.15)), VecScale(n, PRONE_EYE))
+		local want = head
+		local third = GetBool("options.game.thirdperson")
+		if CLIMB_TEST and CLIMB_TEST.third ~= nil then third = CLIMB_TEST.third end   -- (a TEST copy never writes the option)
+		if third then
+			SetBool("game.thirdperson", true)                              -- (a set camera counts as first person: the body hidden)
+			local pivot = VecAdd(feet, VecScale(n, PRONE_CAM3_UP))
+			local back = VecScale(look, -1)
+			clRejectSteps()
+			QueryRejectPlayer(me)
+			local hit, d = QueryRaycast(pivot, back, PRONE_CAM3_DIST + 0.2, 0.15)
+			want = VecAdd(pivot, VecScale(back, hit and math.max(0.1, d - 0.2) or PRONE_CAM3_DIST))
+		end
+		-- (the player moves in physics steps, the screen is drawn more often: eased, or the view judders)
+		local c = CP.cam
+		if not c or VecLength(VecSub(want, c)) > 1.0 then c = want
+		else c = VecLerp(c, want, math.min(1, dt * PRONE_CAM_EASE)) end
+		CP.cam = c
+		SetCameraTransform(Transform(c, rot))
+	else
+		CP.cam = nil
 	end
 end
 
