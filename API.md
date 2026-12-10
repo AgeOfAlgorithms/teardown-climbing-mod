@@ -123,7 +123,7 @@ Published by Climbing:
 |---|---|---|
 | `climbing.on.<player>` | bool, synced | true while that player is on a ladder or surface, or mantling |
 | `climbing.present` | bool, synced | true while Climbing runs (re-set every second, also while `climbing.off` is set): a mode with its own mantle can stand down while it is there |
-| `climbing.prone.<player>` | bool, synced | true while that player is prone |
+| `climbing.prone.<player>` | bool, synced | true while that player is prone. Clamber then lays the held tool at the right hand, along the body: a mod that animates its own tool (tool transform, hand poses) should not do so for that player meanwhile, or the two fight over it |
 | `climbing.mantleheight` | float, synced | the host's Mantle height option in metres: 0.6 to 1.8, 1.4 when not set. Written when it changes and again every second (with `climbing.present`). A mod with a taller player can scale its `climbing.reach.<player>` with it. Missing: an older Climbing (take 1.4). |
 | `climbing.kind.<player>` | string, synced | what the player is doing: `"ladder"`, `"surface"`, `"mantle"` (pulling up onto a ledge), `"top"` (going over the top of a ladder or surface) or `""` (not climbing). Written for every player, so a missing key means an older Climbing without these keys. |
 | `climbing.dirx.<player>`, `.diry.`, `.dirz.` | floats, synced | the way the climber faces, a unit vector. Ladder: into the rungs, tilted with the ladder's lean. Surface: into the surface (its normal reversed; it follows the surface as the climber moves). Mantle and top: over the edge (level). Kept when the player lets go. |

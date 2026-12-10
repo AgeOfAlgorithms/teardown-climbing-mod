@@ -26,6 +26,7 @@ PRONE_DROP, PRONE_RISE = 0.45, 0.25 -- m: a lower floor than this ahead is an ed
 PRONE_EYE = 0.3                     -- m: the eye over the floor
 PRONE_GROUND_UP = 0.3               -- m: the floor rays of the body's frame start this far over the last floor found
 PRONE_CAM_CLEAR = 0.18              -- m: your camera stays this far over the floor under it
+PRONE_TOOL_FWD, PRONE_TOOL_UP = 0.1, 0.05   -- m: the held tool's origin ahead of / over the right hand's target
 PRONE_CAM3_UP, PRONE_CAM3_DIST = 0.45, 2.6   -- m: the third-person camera looks at this far over the feet, from this far back
 PRONE_CAM_EASE = 30                 -- 1/s: the camera eased onto the player (physics steps under a faster screen)
 PRONE_CYCLE = 1.0                   -- m crawled per full arm cycle (right + left)
@@ -414,6 +415,16 @@ function clProneClientPostUpdate(dt)
 			local kl, kr = math.max(0, sr), math.max(0, -sr)
 			ik(anim, CA_LIMBS[2], at2(-PRONE_BACK + 0.35 * smooth(kl), -(0.14 + 0.22 * kl), 0.02), frot, 1)   -- foot_l
 			ik(anim, CA_LIMBS[4], at2(-PRONE_BACK + 0.35 * smooth(kr), 0.14 + 0.22 * kr, 0.02), frot, 1)      -- foot_r
+			-- the held tool: in the right hand, flat along the body (the user, 2026-12-10: "shouldn't the weapon/tool be
+			-- attached to the hand? When proning, this weapon should lie flat on the ground"). The game places a tool
+			-- for a standing player, so it hung upright over the prone body. EVERY held tool, one
+			-- rule here (the user: "a more generic solution, not just ad hoc"): mods that animate their own tools stand
+			-- back while climbing.prone.<p> is set (the Inventory's melee engine and Tools Pack do)
+			local tb = GetToolBody(p)
+			if tb and tb ~= 0 then
+				local hp = at2(PRONE_FRONT - 0.25 + 0.3 * sr + PRONE_TOOL_FWD, 0.3, 0.06 * lift + PRONE_TOOL_UP)
+				SetBodyTransform(tb, Transform(hp, QuatRotateQuat(QuatAxisAngle(h, -90), rot)))
+			end
 		end
 	end
 end

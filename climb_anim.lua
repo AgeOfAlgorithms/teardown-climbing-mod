@@ -377,6 +377,7 @@ end
 -- spawn menu's gamepad hints). HINT_MARKUP = true uses the markup for the keyboard too (does the engine draw the
 -- bound key for it? unverified: the TEST copy shows both rows).
 HINT_SIZE, HINT_FONT, HINT_Y = 34, 25, 118      -- key cap px, text px, px above the bottom edge
+HINT_OVER_BAR = 30                              -- px: the hints' line over the Inventory hotbar's top edge
 HINT_MARKUP = false
 CL_PAD_ICON = {up = "gamepad_left_stick", down = "gamepad_left_stick", left = "gamepad_left_stick", right = "gamepad_left_stick"}
 
@@ -512,7 +513,10 @@ function climbClientDraw()
 	local items = climbHint(GetLocalPlayer())
 	if items then
 		UiPush()
-		UiTranslate(UiCenter(), UiHeight() - HINT_Y)
+		-- (over the Inventory mod's hotbar when it is drawn: inventory.hotbar.top = its top edge in px over the bottom,
+		-- 0 while hidden - the user, 2026-12-10: the crawl hints were drawn across the hotbar)
+		local bar = GetInt("inventory.hotbar.top")
+		UiTranslate(UiCenter(), UiHeight() - math.max(HINT_Y, bar > 0 and bar + HINT_OVER_BAR or 0))
 		climbDrawHintBar(items, HINT_MARKUP or LastInputDevice() == 2)
 		UiPop()
 	end
