@@ -24,6 +24,8 @@ PRONE_MAX_SLOPE = 30                -- deg
 PRONE_STAND_H, PRONE_CROUCH_H = 1.85, 1.25               -- m: room to stand / crouch when getting up
 PRONE_DROP, PRONE_RISE = 0.45, 0.25 -- m: a lower floor than this ahead is an edge, a higher one a step (not crawled)
 PRONE_EYE = 0.3                     -- m: the eye over the floor
+PRONE_GROUND_UP = 0.3               -- m: the floor rays of the body's frame start this far over the last floor found
+PRONE_CAM_CLEAR = 0.18              -- m: your camera stays this far over the floor under it
 PRONE_CAM3_UP, PRONE_CAM3_DIST = 0.45, 2.6   -- m: the third-person camera looks at this far over the feet, from this far back
 PRONE_CAM_EASE = 30                 -- 1/s: the camera eased onto the player (physics steps under a faster screen)
 PRONE_CYCLE = 1.0                   -- m crawled per full arm cycle (right + left)
@@ -234,22 +236,55 @@ function client.climbProneMsg(text)
 	SetString("hud.notification", text)
 end
 
--- the body's frame on the floor: h (the head's way, along the floor), n (the floor's normal), s (the body's right)
-local function proneFrame(p, feet)
-	local fwd = clHoriz(TransformToParentVec(GetPlayerTransform(p), Vec(0, 0, -1)))
+-- the floor's height under a point near height y (the ray starts PRONE_GROUND_UP over y: under a low ceiling)
+local function groundAt(p, x, y, z)
 	QueryRequire("physical")
 	QueryCollisionMask(CL_RAYMASK)
 	clRejectSteps()
 	QueryRejectPlayer(p)
-	local hit, d, n = QueryRaycast(VecAdd(feet, Vec(0, PRONE_PROBE, 0)), Vec(0, -1, 0), 1.0, 0)
-	if not hit or n[2] < 0.5 then n = Vec(0, 1, 0) end
-	if slopeOf(n) > PRONE_MAX_SLOPE then                             -- (clamped: a steeper floor lies you at 30)
-		local t = VecNormalize(VecSub(n, VecScale(UP, n[2])))
-		local a = math.rad(PRONE_MAX_SLOPE)
-		n = VecAdd(VecScale(UP, math.cos(a)), VecScale(t, math.sin(a)))
+	local hit, d, n = QueryRaycast(Vec(x, y + PRONE_GROUND_UP, z), Vec(0, -1, 0), PRONE_GROUND_UP + 0.8, 0)
+	if hit and n[2] >= 0.5 then return y + PRONE_GROUND_UP - d, n end
+	return nil
+end
+
+-- the body's frame on the floor: h (the head's way, along the floor), n (the floor's normal), s (the body's right) and
+-- base (the point of the floor line under the feet). The pitch is the line through the floor under the HEAD and under
+-- the legs' end (found walking out from the feet in two steps each way, each from the last height), not the floor's
+-- normal under the feet alone: at the foot of a slope, a crest or a bump that put the head - and your camera - under
+-- the ground (users, 2026-12-10: "proning makes the camera clip through the ground"). The roll is the feet's floor's.
+-- Over PRONE_MAX_SLOPE the pitch stays at it
+local function proneFrame(p, feet)
+	local fwd = clHoriz(TransformToParentVec(GetPlayerTransform(p), Vec(0, 0, -1)))
+	local y0, n0 = groundAt(p, feet[1], feet[2], feet[3])
+	if not y0 then y0, n0 = feet[2], Vec(0, 1, 0) end
+	local function walk(dist)                                        -- (the floor dist along fwd from the feet, in two steps)
+		local y = y0
+		for i = 1, 2 do
+			local k = dist * i / 2
+			local gy = groundAt(p, feet[1] + fwd[1] * k, y, feet[3] + fwd[3] * k)
+			if not gy then return nil end
+			y = gy
+		end
+		return y
 	end
-	local h = VecNormalize(VecSub(fwd, VecScale(n, VecDot(fwd, n))))
-	return h, n, VecNormalize(VecCross(h, n))
+	local yf, yb = walk(PRONE_FRONT - 0.15), walk(-PRONE_BACK)
+	local lim = math.tan(math.rad(PRONE_MAX_SLOPE))
+	local slope                                                       -- (rise per metre along fwd)
+	if yf and yb then slope = (yf - yb) / (PRONE_FRONT - 0.15 + PRONE_BACK)
+	elseif yf then slope = (yf - y0) / (PRONE_FRONT - 0.15)
+	elseif yb then slope = (y0 - yb) / PRONE_BACK
+	else slope = -VecDot(n0, fwd) / math.max(0.5, n0[2]) end
+	slope = math.max(-lim, math.min(lim, slope))
+	local h = VecNormalize(Vec(fwd[1], slope, fwd[3]))
+	-- the line's height under the feet: over all three floors (a crest lifts the body, a dip leaves it bridging)
+	local by = y0
+	if yf then by = math.max(by, yf - slope * (PRONE_FRONT - 0.15)) end
+	if yb then by = math.max(by, yb + slope * PRONE_BACK) end
+	local s0 = VecNormalize(VecCross(fwd, UP))
+	local roll = math.max(-lim, math.min(lim, -VecDot(n0, s0) / math.max(0.5, n0[2])))
+	local s = VecNormalize(Vec(s0[1], roll, s0[3]))
+	local n = VecNormalize(VecCross(s, h))
+	return h, n, VecNormalize(VecCross(h, n)), Vec(feet[1], by, feet[3])
 end
 
 -- client.tick: the crawl's progress (the limbs' rhythm) and your own low first-person view
@@ -282,16 +317,16 @@ function clProneClientTick(dt)
 	-- third-person camera took it too - the user: shaking, through the floor, beside the body, in and out of the walls
 	if GetBool("climbing.prone." .. me) then
 		local feet = GetPlayerTransform(me).pos
-		local h, n = proneFrame(me, feet)
+		local h, n, _, base = proneFrame(me, feet)
 		local rot = GetPlayerEyeTransform(me).rot
 		local look = TransformToParentVec(Transform(Vec(0, 0, 0), rot), Vec(0, 0, -1))
-		local head = VecAdd(VecAdd(feet, VecScale(h, PRONE_FRONT - 0.15)), VecScale(n, PRONE_EYE))
+		local head = VecAdd(VecAdd(base, VecScale(h, PRONE_FRONT - 0.15)), VecScale(n, PRONE_EYE))
 		local want = head
 		local third = GetBool("options.game.thirdperson")
 		if CLIMB_TEST and CLIMB_TEST.third ~= nil then third = CLIMB_TEST.third end   -- (a TEST copy never writes the option)
 		if third then
 			SetBool("game.thirdperson", true)                              -- (a set camera counts as first person: the body hidden)
-			local pivot = VecAdd(feet, VecScale(n, PRONE_CAM3_UP))
+			local pivot = VecAdd(base, VecScale(n, PRONE_CAM3_UP))
 			local back = VecScale(look, -1)
 			clRejectSteps()
 			QueryRejectPlayer(me)
@@ -309,6 +344,10 @@ function clProneClientTick(dt)
 		local c = CP.cam
 		if not c or VecLength(VecSub(want, c)) > 1.0 then c = want
 		else c = VecLerp(c, want, math.min(1, dt * PRONE_CAM_EASE)) end
+		-- (never in the floor: the floor under the camera, looked for from just over it - not from higher, a low
+		-- ceiling's underside would count as floor)
+		local gy = groundAt(me, c[1], c[2] + 0.08 - PRONE_GROUND_UP, c[3])
+		if gy and c[2] < gy + PRONE_CAM_CLEAR then c = Vec(c[1], gy + PRONE_CAM_CLEAR, c[3]) end
 		CP.cam = c
 		SetCameraTransform(Transform(c, rot))
 	else
@@ -330,7 +369,7 @@ function clProneClientPostUpdate(dt)
 			SetFloat("game.override.animation." .. p .. ".weight", 1)
 			a.posed = true
 			local feet = GetPlayerTransform(p).pos
-			local h, n, s = proneFrame(p, feet)
+			local h, n, s, fbase = proneFrame(p, feet)
 			-- the root tipped onto the belly: the model's up -> h, its front (the player's facing) -> down the normal
 			local at = GetAnimatorTransform(anim)
 			if at and at.rot then
@@ -338,7 +377,7 @@ function clProneClientPostUpdate(dt)
 				local q1 = QuatAlignXZ(VecCross(UP, VecScale(pf, -1)), VecScale(pf, -1))
 				local q2 = QuatAlignXZ(VecCross(h, n), n)
 				local d = QuatRotateQuat(q2, Quat(-q1[1], -q1[2], -q1[3], q1[4]))
-				local root = Transform(VecAdd(VecSub(feet, VecScale(h, PRONE_BACK + 0.05)), VecScale(n, 0.16)),
+				local root = Transform(VecAdd(VecSub(fbase, VecScale(h, PRONE_BACK + 0.05)), VecScale(n, 0.16)),
 					QuatRotateQuat(d, at.rot))
 				-- (the neck and head as they were under the old root, carried over to the new one: root * old^-1 * bone)
 				local bones = {}
@@ -366,7 +405,7 @@ function clProneClientPostUpdate(dt)
 			local moving = a.still < 0.15
 			local sr = moving and math.sin(ph) or 0
 			local lift = moving and math.max(0, math.cos(ph)) or 0
-			local base = VecAdd(feet, VecScale(n, 0.06))
+			local base = VecAdd(fbase, VecScale(n, 0.06))
 			local function at2(fw, side, up) return VecAdd(VecAdd(VecAdd(base, VecScale(h, fw)), VecScale(s, side)), VecScale(n, up)) end
 			local rot = QuatLookAt(Vec(0, 0, 0), h)
 			local frot = QuatLookAt(Vec(0, 0, 0), VecScale(n, -1))
