@@ -93,9 +93,13 @@ local function platePlace(pr, pos)
 	if pr.plate and IsHandleValid(pr.plate) then SetBodyTransform(pr.plate, Transform(pos)) end
 end
 
+-- 1.4 m square: a joined machine's own player trails the host's plate while crawling (0.2 m in two windows on one
+-- PC, 0.45 m when stopping; more with real lag) and sank at the edge of a 0.6 m one.
+-- (rock, not unphysical: a player stands on no unphysical shape, whatever its layer - probed 2026-12-11,
+--  tools/autotest/mp_probe.lua: unphysical fell through on all 8 layers, rock held on all 8)
 local function plateSpawn(pos)
-	local xml = "<body tags='climbstep'><voxbox tags='invisible unbreakable climbstep' size='6 1 6' " ..
-		"pos='-0.3 -0.1 -0.3' material='unphysical'/></body>"
+	local xml = "<body tags='climbstep'><voxbox tags='invisible unbreakable climbstep' size='14 1 14' " ..
+		"pos='-0.7 -0.1 -0.7' material='rock'/></body>"
 	local body
 	for _, e in ipairs(Spawn(xml, Transform(pos), true) or {}) do
 		local t = GetEntityType(e)
@@ -207,10 +211,20 @@ function clProneUpdate(p, m, k, feet, grounded, dt)
 	local moving = VecLength(step) > 1e-6
 	local dest = VecAdd(at, step)
 	dest[2] = ny
-	-- by velocity (the drive learns and cancels gravity); the plate under the feet holds a still crawler (1 cm under)
-	-- and sits 4 cm under a moving one (not standing on it: the engine's ground control would brake the crawl)
-	clDrive(p, m, dest, dt, feet, true)
-	platePlace(pr, Vec(dest[1], ny - (moving and 0.04 or 0.01), dest[3]))
+	-- A still crawler RESTS on the plate (its top at the floor's height, no drive). Until 1.0.11 the drive alone held
+	-- them (the velocity cancelling gravity; the plate, unphysical then, carried nobody): in the air for the engine,
+	-- and a joined machine lets a player who is in the air and not moving fall on its own screen - lying still, the
+	-- host sank 30 m through the ground on the client's, the client 3 m on its own (two windows, 2026-12-11; a user:
+	-- "in MP ... they glitch into ground and you cant see them"). Crawling: by velocity (the drive learns and cancels
+	-- gravity), the plate 4 cm under the feet (not walked on)
+	if not moving then
+		platePlace(pr, Vec(dest[1], ny, dest[3]))
+		m.pos = VecCopy(dest)
+		m.dr = {drift = Vec(0, -GRAVITY_G * dt, 0)}                  -- (crawling again: the drive starts from gravity's pull)
+	else
+		clDrive(p, m, dest, dt, feet, true)
+		platePlace(pr, Vec(dest[1], ny - (moving and 0.04 or 0.01), dest[3]))
+	end
 	if GetPlayerParam("CollisionMask", p) ~= PRONE_LAYER then SetPlayerParam("CollisionMask", PRONE_LAYER, p) end
 	return true
 end
