@@ -211,6 +211,21 @@ local function publishLadders()
 	local list = {}
 	for i, L in ipairs(CW.ladders) do list[i] = clLadderData(L) end
 	shared.climbL = {n = CW.seq, list = list}
+	-- for other mods' path-finders (the user, 2026-12-12: villagers, soldiers and clickers should use ladders): the
+	-- ladders as links, in the HOST's registry (not synced: path-finders are server scripts). Fields first, the count
+	-- and the change counter last (API.md "Ladders for path-finders")
+	local was = GetInt("climbing.ladders.n")
+	for i, L in ipairs(CW.ladders) do
+		local foot = clLadderPoint(L, 0, STANDOFF, 0)
+		local top = clLadderPoint(L, L.sMax or 0, STANDOFF, 0)
+		local off = L.top or Vec(0, 0, 0)
+		SetString("climbing.ladder." .. i, string.format("%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%d",
+			foot[1], foot[2], foot[3], top[1], top[2], top[3], off[1], off[2], off[3], L.sMax or 0,
+			L.fwd[1], L.fwd[2], L.fwd[3], L.top and 1 or 0))
+	end
+	for i = #CW.ladders + 1, was do ClearKey("climbing.ladder." .. i) end
+	SetInt("climbing.ladders.n", #CW.ladders)
+	SetInt("climbing.ladders.seq", GetInt("climbing.ladders.seq") + 1)
 end
 
 -- by POSITION (teleport, velocity zeroed), keeping the view

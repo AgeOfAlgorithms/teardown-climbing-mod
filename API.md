@@ -130,6 +130,49 @@ Published by Climbing:
 | `climbing.edge.<player>` | float, synced | mantle and top: the edge's height (world y) |
 | `climbing.dur.<player>` | float, synced | mantle and top: how long the pull-up takes, in seconds (from when `climbing.kind` changes to it) |
 
+### Ladders for path-finders
+
+For a mod whose own characters (NPCs, creatures) should use ladders: Climbing writes every ladder it has found into
+the **host's** registry (not synced; read it from a server script), again whenever the list changes (a ladder spawned,
+moved, broken; checked within 0.25 s to 2 s).
+
+| key | type | what it is |
+|---|---|---|
+| `climbing.ladders.n` | int | how many ladders |
+| `climbing.ladders.seq` | int | goes up by one each time the list is rewritten: read the list again when it changes |
+| `climbing.ladder.<i>` (1..n) | string | 14 numbers, comma separated: `fx,fy,fz, tx,ty,tz, ox,oy,oz, len, dx,dy,dz, exit` |
+
+- `f`: where a climber's feet are at the bottom of the climb (0.42 m out from the rung line, at the height of the
+  ladder's foot - usually the floor; a ladder that starts above the floor starts there).
+- `t`: where the feet are at the highest point of the climb, `len` metres up the ladder from `f` (straight line).
+- `o`: the spot to stand on after going over the top, and `exit` = 1. With `exit` = 0 there is no floor at the top (a
+  ladder to nowhere; `o` is 0,0,0, and `t` is where a climber holds on with the hands at the top).
+- `d`: the way a climber faces (level unit vector, into the rungs).
+- As a path link: the floor at `f` <-> the floor at `o`, along f -> t -> o; players climb up at 2.4 m/s and down at 2.8 m/s. Rungs are
+  every 0.3 m along the ladder from its foot.
+- Climbing moves only players. A mod moves and poses its own characters on the ladder.
+- A tagged upright ladder that can be climbed from both sides is two entries (one per side).
+- Missing keys (`climbing.ladders.seq` 0): an older Climbing, or it isn't running (`climbing.present`).
+
+```lua
+local seen = -1
+function server.tick(dt)
+	local seq = GetInt("climbing.ladders.seq")
+	if seq ~= seen then
+		seen = seq
+		links = {}
+		for i = 1, GetInt("climbing.ladders.n") do
+			local v = {}
+			for x in string.gmatch(GetString("climbing.ladder." .. i), "[^,]+") do v[#v + 1] = tonumber(x) end
+			if #v == 14 and v[14] == 1 then
+				links[#links + 1] = {foot = Vec(v[1], v[2], v[3]), top = Vec(v[4], v[5], v[6]), off = Vec(v[7], v[8], v[9]),
+					len = v[10], face = Vec(v[11], v[12], v[13])}
+			end
+		end
+	end
+end
+```
+
 The climb-state keys are written only when they change. The facing, edge and duration are written before the kind, so
 a script that sees a new kind reads that move's values.
 
